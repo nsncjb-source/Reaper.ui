@@ -37,15 +37,14 @@ SaveManager:SetFolder('Reaper/configs')
 ThemeManager:ApplyToTab(Tabs.Settings)
 SaveManager:BuildConfigSection(Tabs.Settings)
 
--- ==========================================
--- THIS IS THE MISSING PART:
--- 1. Load the UI elements
--- 2. Load the feature logic
--- ==========================================
+-- Force menu to show on load (fixes mobile auto-show)
+Library:Toggle()
 
+-- Load the UI elements
 loadstring(game:HttpGet(repo .. 'UI.lua'))()
 
-for _, name in ipairs({ 'Universal', 'Visual', 'Movement', 'Combat' }) do
+-- Load the feature logic
+for _, name in ipairs({ 'Universal', 'Visual', 'Movement', 'Combat', 'Mobile' }) do
     local ok, err = pcall(function()
         return loadstring(game:HttpGet(repo .. 'Features/' .. name .. '.lua'))()
     end)
