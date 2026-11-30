@@ -18,7 +18,14 @@ A Roblox UI library inspired by Splix, BBot, Linoria and many others.
 
 
 ## Contributors
-- Me : Main developer.
+- Nsncjb : Main developer.
 - violin: Cleaning up verbose code, extending library functionality.
 - Wally: Extending library functionality.
 - leGiiitly: Creator.
+
+
+
+## Loadstring
+loadstring(game:HttpGet('https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/Reaper.lua'))()
+
+Made by LeGiiitly and Nsncjb
