@@ -14,8 +14,8 @@ A Roblox UI library inspired by Splix, BBot, Linoria and many others.
 - Dependency boxes, allowing you to easily hide/show UI elements depending on the state of other UI elements
 
 ## Interface Preview
-<img src="<img width="1240" height="1320" alt="preview" src="https://github.com/user-attachments/assets/2a2887f5-1cb6-4748-9ec0-56b1bd063b0f" />
-" />
+<img width="1240" height="1320" alt="preview" src="https://github.com/user-attachments/assets/cc36a999-3f8b-4f6e-9930-895da0472114" />
+
 
 ## Contributors
 - Me : Main developer.
