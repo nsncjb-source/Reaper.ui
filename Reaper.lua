@@ -1,10 +1,9 @@
 -- Reaper.UI entrypoint
--- Loads the modular loader and initializes the complete UI and feature set.
-
 local rawBase = 'https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/'
 
--- Minimal executor fallbacks for executors that expose some drawing/file APIs only.
+-- These fallbacks keep the interface usable on executors with partial APIs.
 if not Drawing then
+    getgenv().__ReaperFakeDrawing = true
     getgenv().Drawing = {
         new = function()
             return {
@@ -28,23 +27,25 @@ if not Drawing then
 end
 
 if not writefile then getgenv().writefile = function() end end
-if not appendfile then getgenv().appendfile = function() end end
 if not readfile then getgenv().readfile = function() return '' end end
 if not isfile then getgenv().isfile = function() return false end end
 if not isfolder then getgenv().isfolder = function() return false end end
 if not makefolder then getgenv().makefolder = function() end end
 if not listfiles then getgenv().listfiles = function() return {} end end
 
-local ok, Loader = pcall(function()
-    return loadstring(game:HttpGet(rawBase .. 'Loader.lua'))()
+local ok, result = pcall(function()
+    local source = game:HttpGet(rawBase .. 'Loader.lua')
+    local chunk, compileErr = loadstring(source)
+    if not chunk then error(compileErr) end
+    return chunk()
 end)
 
-if not ok or type(Loader) ~= 'table' or type(Loader.Init) ~= 'function' then
-    warn('[Reaper] Failed to download Loader.lua')
+if not ok or type(result) ~= 'table' or type(result.Init) ~= 'function' then
+    warn('[Reaper] Could not load Loader.lua:', tostring(result))
     return
 end
 
-local initOk, initErr = pcall(Loader.Init, rawBase)
+local initOk, initErr = pcall(result.Init, rawBase)
 if not initOk then
-    warn('[Reaper] Initialization failed: ' .. tostring(initErr))
+    warn('[Reaper] Initialization failed:', tostring(initErr))
 end

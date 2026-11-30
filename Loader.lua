@@ -1,20 +1,14 @@
 local Loader = {}
 
 local function download(repo, path)
-    local ok, source = pcall(game.HttpGet, game, repo .. path)
-    if not ok then
-        return nil, source
-    end
+    local sourceOk, source = pcall(game.HttpGet, game, repo .. path)
+    if not sourceOk then return nil, source end
 
     local chunk, compileErr = loadstring(source)
-    if not chunk then
-        return nil, compileErr
-    end
+    if not chunk then return nil, compileErr end
 
     local runOk, result = pcall(chunk)
-    if not runOk then
-        return nil, result
-    end
+    if not runOk then return nil, result end
 
     return result
 end
@@ -24,20 +18,14 @@ function Loader.Init(repo)
 
     local Library, libraryErr = download(repo, 'Library.lua')
     if not Library then
-        warn('[Reaper] Failed to load Library.lua: ' .. tostring(libraryErr))
+        warn('[Reaper] Failed to load Library.lua:', tostring(libraryErr))
         return false
-    end
-
-    local ThemeManager, themeErr = download(repo, 'addons/ThemeManager.lua')
-    local SaveManager, saveErr = download(repo, 'addons/SaveManager.lua')
-
-    if not ThemeManager or not SaveManager then
-        warn('[Reaper] Failed to load managers', tostring(themeErr), tostring(saveErr))
     end
 
     getgenv().ReaperLibrary = Library
     getgenv().ReaperCaps = {
-        Drawing = (typeof(Drawing) == 'table' and typeof(Drawing.new) == 'function'),
+        Drawing = (not getgenv().__ReaperFakeDrawing)
+            and (typeof(Drawing) == 'table' and typeof(Drawing.new) == 'function'),
         Syn = (typeof(syn) == 'table'),
     }
 
@@ -57,31 +45,45 @@ function Loader.Init(repo)
         Settings = Window:AddTab('Settings'),
     }
 
+    local ThemeManager = download(repo, 'addons/ThemeManager.lua')
+    local SaveManager = download(repo, 'addons/SaveManager.lua')
+
     if ThemeManager then
-        ThemeManager:SetLibrary(Library)
-        ThemeManager:SetFolder('Reaper')
-        ThemeManager:ApplyToTab(ReaperTabs.Settings)
+        local ok, err = pcall(function()
+            ThemeManager:SetLibrary(Library)
+            ThemeManager:SetFolder('Reaper')
+            ThemeManager:ApplyToTab(ReaperTabs.Settings)
+        end)
+        if not ok then warn('[Reaper] ThemeManager error:', err) end
+    else
+        warn('[Reaper] ThemeManager unavailable')
     end
 
     if SaveManager then
-        SaveManager:SetLibrary(Library)
-        SaveManager:IgnoreThemeSettings()
-        SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
-        SaveManager:SetFolder('Reaper/configs')
-        SaveManager:BuildConfigSection(ReaperTabs.Settings)
+        local ok, err = pcall(function()
+            SaveManager:SetLibrary(Library)
+            SaveManager:IgnoreThemeSettings()
+            SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+            SaveManager:SetFolder('Reaper/configs')
+            SaveManager:BuildConfigSection(ReaperTabs.Settings)
+        end)
+        if not ok then warn('[Reaper] SaveManager error:', err) end
+    else
+        warn('[Reaper] SaveManager unavailable')
     end
 
     local uiOk, uiErr = pcall(function()
         local sourceOk, source = pcall(game.HttpGet, game, repo .. 'UI.lua')
         if not sourceOk then error(source) end
+
         local chunk, compileErr = loadstring(source)
         if not chunk then error(compileErr) end
-        return chunk()
+        chunk()
     end)
 
     if not uiOk then
+        warn('[Reaper] Failed to load UI:', tostring(uiErr))
         Library:Notify('[Reaper] Failed to load UI: ' .. tostring(uiErr), 5)
-        warn('[Reaper] UI error:', uiErr)
         return false
     end
 
@@ -97,22 +99,26 @@ function Loader.Init(repo)
         local featureOk, featureErr = pcall(function()
             local sourceOk, source = pcall(game.HttpGet, game, repo .. 'Features/' .. name)
             if not sourceOk then error(source) end
+
             local chunk, compileErr = loadstring(source)
             if not chunk then error(compileErr) end
-            return chunk()
+            chunk()
         end)
 
         if not featureOk then
+            warn('[Reaper]', name, 'error:', tostring(featureErr))
             Library:Notify(('[Reaper] %s failed: %s'):format(name, tostring(featureErr)), 5)
-            warn('[Reaper]', name, 'error:', featureErr)
         end
     end
 
     if SaveManager then
-        SaveManager:LoadAutoloadConfig()
+        local ok, err = pcall(SaveManager.LoadAutoloadConfig, SaveManager)
+        if not ok then warn('[Reaper] Autoload config error:', err) end
     end
 
-    Library:Toggle()
+    -- Do not call Library:Toggle() here. CreateWindow(AutoShow = true)
+    -- already opens the menu; calling it again can close it immediately.
+    Library:Notify('[Reaper] Loaded successfully', 3)
     return true
 end
 
