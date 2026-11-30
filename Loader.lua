@@ -1,80 +1,119 @@
 local Loader = {}
-local HttpService = game:GetService('HttpService')
+
+local function download(repo, path)
+    local ok, source = pcall(game.HttpGet, game, repo .. path)
+    if not ok then
+        return nil, source
+    end
+
+    local chunk, compileErr = loadstring(source)
+    if not chunk then
+        return nil, compileErr
+    end
+
+    local runOk, result = pcall(chunk)
+    if not runOk then
+        return nil, result
+    end
+
+    return result
+end
 
 function Loader.Init(repo)
-    -- 1. Download Core Libraries
-    local Library = loadstring(game:HttpGet(repo .. 'Library.lua'))()
-    local ThemeManager = loadstring(game:HttpGet(repo .. 'addons/ThemeManager.lua'))()
-    local SaveManager = loadstring(game:HttpGet(repo .. 'addons/SaveManager.lua'))()
-    
-    -- 2. Expose to global environment
+    repo = repo or 'https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/'
+
+    local Library, libraryErr = download(repo, 'Library.lua')
+    if not Library then
+        warn('[Reaper] Failed to load Library.lua: ' .. tostring(libraryErr))
+        return false
+    end
+
+    local ThemeManager, themeErr = download(repo, 'addons/ThemeManager.lua')
+    local SaveManager, saveErr = download(repo, 'addons/SaveManager.lua')
+
+    if not ThemeManager or not SaveManager then
+        warn('[Reaper] Failed to load managers', tostring(themeErr), tostring(saveErr))
+    end
+
     getgenv().ReaperLibrary = Library
     getgenv().ReaperCaps = {
         Drawing = (typeof(Drawing) == 'table' and typeof(Drawing.new) == 'function'),
-        Syn     = (typeof(syn) == 'table') and true or false,
+        Syn = (typeof(syn) == 'table'),
     }
-    
-    -- 3. Create Window
+
     local Window = Library:CreateWindow({
-        Title = 'Reaper', Center = true, AutoShow = true,
-        TabPadding = 8, MenuFadeTime = 0.2,
+        Title = 'Reaper',
+        Center = true,
+        AutoShow = true,
+        TabPadding = 8,
+        MenuFadeTime = 0.2,
     })
-    
+
     getgenv().ReaperTabs = {
-        Combat   = Window:AddTab('Combat'),
+        Combat = Window:AddTab('Combat'),
         Movement = Window:AddTab('Movement'),
-        Visual   = Window:AddTab('Visual'),
-        Utility  = Window:AddTab('Utility'),
+        Visual = Window:AddTab('Visual'),
+        Utility = Window:AddTab('Utility'),
         Settings = Window:AddTab('Settings'),
     }
-    
-    -- 4. Hook Addons
-    ThemeManager:SetLibrary(Library)
-    SaveManager:SetLibrary(Library)
-    SaveManager:IgnoreThemeSettings()
-    SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
-    ThemeManager:SetFolder('Reaper')
-    SaveManager:SetFolder('Reaper/configs')
-    ThemeManager:ApplyToTab(ReaperTabs.Settings)
-    SaveManager:BuildConfigSection(ReaperTabs.Settings)
-    
-    -- 5. Force Menu Open
-    Library:Toggle()
-    
-    -- 6. Load UI Elements
-    local uiSuccess, uiErr = pcall(function()
-        loadstring(game:HttpGet(repo .. 'UI.lua'))()
+
+    if ThemeManager then
+        ThemeManager:SetLibrary(Library)
+        ThemeManager:SetFolder('Reaper')
+        ThemeManager:ApplyToTab(ReaperTabs.Settings)
+    end
+
+    if SaveManager then
+        SaveManager:SetLibrary(Library)
+        SaveManager:IgnoreThemeSettings()
+        SaveManager:SetIgnoreIndexes({ 'MenuKeybind' })
+        SaveManager:SetFolder('Reaper/configs')
+        SaveManager:BuildConfigSection(ReaperTabs.Settings)
+    end
+
+    local uiOk, uiErr = pcall(function()
+        local sourceOk, source = pcall(game.HttpGet, game, repo .. 'UI.lua')
+        if not sourceOk then error(source) end
+        local chunk, compileErr = loadstring(source)
+        if not chunk then error(compileErr) end
+        return chunk()
     end)
-    if not uiSuccess then
+
+    if not uiOk then
         Library:Notify('[Reaper] Failed to load UI: ' .. tostring(uiErr), 5)
-        return
+        warn('[Reaper] UI error:', uiErr)
+        return false
     end
 
-    -- 7. Dynamically Load Features from GitHub API
-    local apiUrl = 'https://api.github.com/repos/nsncjb-source/Reaper.ui/contents/Features?ref=main'
-    local success, response = pcall(function() return game:HttpGet(apiUrl) end)
-    
-    if success then
-        local decoded = HttpService:JSONDecode(response)
-        if type(decoded) == 'table' then
-            for _, file in ipairs(decoded) do
-                if file.name:match('%.lua$') then
-                    local rawUrl = repo .. 'Features/' .. file.name
-                    local loadOk, err = pcall(function()
-                        loadstring(game:HttpGet(rawUrl))()
-                    end)
-                    if not loadOk then
-                        Library:Notify(('[Reaper] %s failed: %s'):format(file.name, tostring(err)), 5)
-                    end
-                end
-            end
+    local features = {
+        'Combat.lua',
+        'Movement.lua',
+        'Visual.lua',
+        'Universial.lua',
+        'Mobile.lua',
+    }
+
+    for _, name in ipairs(features) do
+        local featureOk, featureErr = pcall(function()
+            local sourceOk, source = pcall(game.HttpGet, game, repo .. 'Features/' .. name)
+            if not sourceOk then error(source) end
+            local chunk, compileErr = loadstring(source)
+            if not chunk then error(compileErr) end
+            return chunk()
+        end)
+
+        if not featureOk then
+            Library:Notify(('[Reaper] %s failed: %s'):format(name, tostring(featureErr)), 5)
+            warn('[Reaper]', name, 'error:', featureErr)
         end
-    else
-        Library:Notify('[Reaper] Failed to fetch feature list from GitHub API', 5)
     end
 
-    -- 8. Load Config
-    SaveManager:LoadAutoloadConfig()
+    if SaveManager then
+        SaveManager:LoadAutoloadConfig()
+    end
+
+    Library:Toggle()
+    return true
 end
 
 return Loader

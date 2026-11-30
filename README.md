@@ -1,31 +1,37 @@
 # Reaper.UI
+
 A Roblox UI library inspired by Splix, BBot, Linoria and many others.
 
-###### Example Script: 
-* [Example](Example.lua)
+## Loadstring
 
-###### Interface Addons:
-* [Theme Manager](addons/ThemeManager.lua)&nbsp;&nbsp;|&nbsp;&nbsp;[Save Manager](addons/SaveManager.lua) 
+```lua
+loadstring(game:HttpGet('https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/Reaper.lua'))()
+```
+
+`Reaper.lua` automatically loads `Loader.lua`, the complete interface, save/theme managers, and the feature modules.
 
 ## Features
+
 - Tabs, group boxes, and tab boxes
-- Almost any UI element you would ever need (toggles, sliders, dropdowns, etc)
-- Interface automatically becomes scrollable whenever there are too many UI elements
-- Dependency boxes, allowing you to easily hide/show UI elements depending on the state of other UI elements
+- Toggles, sliders, dropdowns, inputs, keybinds, and color pickers
+- Automatically scrollable interface
+- Dependency boxes
+- Movement, visual, universal, and combat modules
 
-## Interface Preview
-<img width="1240" height="1320" alt="preview" src="https://github.com/user-attachments/assets/cc36a999-3f8b-4f6e-9930-895da0472114" />
+## Files
 
+- [Example.lua](Example.lua)
+- [Library.lua](Library.lua)
+- [Loader.lua](Loader.lua)
+- [Feature modules](Features)
+- [Theme Manager](addons/ThemeManager.lua)
+- [Save Manager](addons/SaveManager.lua)
 
 ## Contributors
-- Nsncjb : Main developer.
-- violin: Cleaning up verbose code, extending library functionality.
-- Wally: Extending library functionality.
-- leGiiitly: Creator.
 
+- Nsncjb: Main developer
+- violin: Cleaning up verbose code and extending functionality
+- Wally: Extending functionality
+- leGiiitly: Creator
 
-
-## Loadstring
-loadstring(game:HttpGet('https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/Reaper.lua'))()
-
-Made by LeGiiitly and Nsncjb
+Made by leGiiitly and Nsncjb.
