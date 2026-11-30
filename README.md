@@ -20,6 +20,6 @@ Used in the Linoria script hub: https://kyaru.cloud
 
 ## Contributors
 - Me : Main developer.
-- Santus: Cleaning up verbose code, extending library functionality.
-- IdkXX: Extending library functionality.
+- violin: Cleaning up verbose code, extending library functionality.
+- Wally: Extending library functionality.
 - leGiiitly: Creator.
