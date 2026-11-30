@@ -1,13 +1,77 @@
-local InputService = game:GetService('UserInputService');
+local RealInputService = game:GetService('UserInputService');
 local TextService = game:GetService('TextService');
 local CoreGui = game:GetService('CoreGui');
 local Teams = game:GetService('Teams');
 local Players = game:GetService('Players');
 local RunService = game:GetService('RunService')
 local TweenService = game:GetService('TweenService');
+local GuiService = game:GetService('GuiService');
 local RenderStepped = RunService.RenderStepped;
 local LocalPlayer = Players.LocalPlayer;
-local Mouse = LocalPlayer:GetMouse();
+local RealMouse = LocalPlayer:GetMouse();
+
+-- ============================================================
+-- MOBILE / TOUCH SUPPORT
+-- ============================================================
+local IsMobile = RealInputService.TouchEnabled and not RealInputService.KeyboardEnabled;
+
+local TouchDown, TouchPos = false, Vector2.zero;
+local UsingTouch = RealInputService.LastInputType == Enum.UserInputType.Touch;
+
+local function UpdateTouch(Input)
+    TouchPos = Vector2.new(Input.Position.X, Input.Position.Y);
+    TouchDown = true;
+    UsingTouch = true;
+end;
+
+RealInputService.InputChanged:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.Touch then
+        TouchPos = Vector2.new(Input.Position.X, Input.Position.Y);
+    end;
+end);
+
+RealInputService.InputEnded:Connect(function(Input)
+    if Input.UserInputType == Enum.UserInputType.Touch then
+        TouchDown = false;
+    end;
+end);
+
+RealInputService.LastInputTypeChanged:Connect(function(Type)
+    UsingTouch = (Type == Enum.UserInputType.Touch);
+end);
+
+-- Mouse proxy: returns finger position while touching
+local Mouse = setmetatable({}, {
+    __index = function(_, Key)
+        if UsingTouch and (Key == 'X' or Key == 'Y') then
+            local P = TouchPos - GuiService:GetGuiInset();
+            return Key == 'X' and P.X or P.Y;
+        end;
+        return RealMouse[Key];
+    end;
+});
+
+-- InputService proxy: a held finger counts as MouseButton1 pressed
+local InputService = setmetatable({}, {
+    __index = function(_, Key)
+        if Key == 'IsMouseButtonPressed' then
+            return function(_, Type)
+                return RealInputService:IsMouseButtonPressed(Type)
+                    or (Type == Enum.UserInputType.MouseButton1 and TouchDown);
+            end;
+        end;
+
+        local Value = RealInputService[Key];
+        if type(Value) == 'function' then
+            return function(_, ...) return Value(RealInputService, ...) end;
+        end;
+        return Value;
+    end;
+    __newindex = function(_, Key, Value)
+        RealInputService[Key] = Value;
+    end;
+});
+-- ============================================================
 
 local ProtectGui = protectgui or (syn and syn.protect_gui) or (function() end);
 
@@ -45,6 +109,31 @@ local Library = {
     Signals = {};
     ScreenGui = ScreenGui;
 };
+
+Library.IsMobile = IsMobile;
+
+-- True for a left click OR a touch. Also refreshes the touch position.
+function Library:IsClick(Input)
+    local Type = Input.UserInputType;
+
+    if Type == Enum.UserInputType.Touch then
+        UpdateTouch(Input);
+        return true;
+    end;
+
+    return Type == Enum.UserInputType.MouseButton1;
+end;
+
+-- Stops tab ScrollingFrames from scrolling while dragging a slider
+function Library:LockScroll(Obj, Locked)
+    local P = Obj.Parent;
+    while P do
+        if P:IsA('ScrollingFrame') then
+            P.ScrollingEnabled = not Locked;
+        end;
+        P = P.Parent;
+    end;
+end;
 
 local RainbowStep = 0
 local Hue = 0
@@ -165,22 +254,24 @@ function Library:MakeDraggable(Instance, Cutoff)
     Instance.Active = true;
 
     Instance.InputBegan:Connect(function(Input)
-        if Input.UserInputType == Enum.UserInputType.MouseButton1 then
-            local ObjPos = Vector2.new(
-                Mouse.X - Instance.AbsolutePosition.X,
-                Mouse.Y - Instance.AbsolutePosition.Y
-            );
+        if Library:IsClick(Input) then
+            local Scale = Instance:FindFirstChildOfClass('UIScale');
+            local S = Scale and Scale.Scale or 1;
 
-            if ObjPos.Y > (Cutoff or 40) then
+            local StartX, StartY = Mouse.X, Mouse.Y;
+
+            if (StartY - Instance.AbsolutePosition.Y) > (Cutoff or 40) * S then
                 return;
             end;
 
+            local StartPos = Instance.Position;
+
             while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+                local DX, DY = (Mouse.X - StartX) / S, (Mouse.Y - StartY) / S;
+
                 Instance.Position = UDim2.new(
-                    0,
-                    Mouse.X - ObjPos.X + (Instance.Size.X.Offset * Instance.AnchorPoint.X),
-                    0,
-                    Mouse.Y - ObjPos.Y + (Instance.Size.Y.Offset * Instance.AnchorPoint.Y)
+                    StartPos.X.Scale, StartPos.X.Offset + DX,
+                    StartPos.Y.Scale, StartPos.Y.Offset + DY
                 );
 
                 RenderStepped:Wait();
@@ -190,6 +281,8 @@ function Library:MakeDraggable(Instance, Cutoff)
 end;
 
 function Library:AddToolTip(InfoStr, HoverInstance)
+    if IsMobile then return end
+
     local X, Y = Library:GetTextBounds(InfoStr, Library.Font, 14);
     local Tooltip = Library:Create('Frame', {
         BackgroundColor3 = Library.MainColor,
@@ -353,16 +446,6 @@ function Library:RemoveFromRegistry(Instance)
 end;
 
 function Library:UpdateColorsUsingRegistry()
-    -- TODO: Could have an 'active' list of objects
-    -- where the active list only contains Visible objects.
-
-    -- IMPL: Could setup .Changed events on the AddToRegistry function
-    -- that listens for the 'Visible' propert being changed.
-    -- Visible: true => Add to active list, and call UpdateColors function
-    -- Visible: false => Remove from active list.
-
-    -- The above would be especially efficient for a rainbow menu color or live color-changing.
-
     for Idx, Object in next, Library.Registry do
         for Property, ColorIdx in next, Object.Properties do
             if type(ColorIdx) == 'string' then
@@ -451,11 +534,6 @@ do
             Visible = not not Info.Transparency;
             Parent = DisplayFrame;
         });
-
-        -- 1/16/23
-        -- Rewrote this to be placed inside the Library ScreenGui
-        -- There was some issue which caused RelativeOffset to be way off
-        -- Thus the color picker would never show
 
         local PickerFrameOuter = Library:Create('Frame', {
             Name = 'Color';
@@ -760,7 +838,7 @@ do
                 );
 
                 Button.InputBegan:Connect(function(Input)
-                    if Input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+                    if not Library:IsClick(Input) then
                         return
                     end
 
@@ -898,7 +976,7 @@ do
         end;
 
         SatVibMap.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Library:IsClick(Input) then
                 while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
                     local MinX = SatVibMap.AbsolutePosition.X;
                     local MaxX = MinX + SatVibMap.AbsoluteSize.X;
@@ -920,7 +998,7 @@ do
         end);
 
         HueSelectorInner.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Library:IsClick(Input) then
                 while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
                     local MinY = HueSelectorInner.AbsolutePosition.Y;
                     local MaxY = MinY + HueSelectorInner.AbsoluteSize.Y;
@@ -937,7 +1015,7 @@ do
         end);
 
         DisplayFrame.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+            if Library:IsClick(Input) and not Library:MouseIsOverOpenedFrame() then
                 if PickerFrameOuter.Visible then
                     ColorPicker:Hide()
                 else
@@ -950,9 +1028,22 @@ do
             end
         end);
 
+        -- Mobile: long-press replaces right-click for the context menu
+        DisplayFrame.InputBegan:Connect(function(Input)
+            if Input.UserInputType ~= Enum.UserInputType.Touch then return end;
+
+            task.delay(0.5, function()
+                if Input.UserInputState ~= Enum.UserInputState.End
+                    and Input.UserInputState ~= Enum.UserInputState.Cancel then
+                    ContextMenu:Show();
+                    ColorPicker:Hide();
+                end;
+            end);
+        end);
+
         if TransparencyBoxInner then
             TransparencyBoxInner.InputBegan:Connect(function(Input)
-                if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                if Library:IsClick(Input) then
                     while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
                         local MinX = TransparencyBoxInner.AbsolutePosition.X;
                         local MaxX = MinX + TransparencyBoxInner.AbsoluteSize.X;
@@ -971,7 +1062,9 @@ do
         end;
 
         Library:GiveSignal(InputService.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                if Input.UserInputType == Enum.UserInputType.Touch then UpdateTouch(Input) end;
+
                 local AbsPos, AbsSize = PickerFrameOuter.AbsolutePosition, PickerFrameOuter.AbsoluteSize;
 
                 if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
@@ -1132,7 +1225,7 @@ do
             end;
 
             Label.InputBegan:Connect(function(Input)
-                if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                if Library:IsClick(Input) then
                     ModeButton:Select();
                     Library:AttemptSave();
                 end;
@@ -1263,6 +1356,8 @@ do
                         Key = 'MB2';
                     end;
 
+                    if not Key then return end; -- ignore touch while binding
+
                     Break = true;
                     Picking = false;
 
@@ -1278,6 +1373,13 @@ do
                 end);
             elseif Input.UserInputType == Enum.UserInputType.MouseButton2 and not Library:MouseIsOverOpenedFrame() then
                 ModeSelectOuter.Visible = true;
+            end;
+        end);
+
+        -- Mobile: tap the keybind box to open the mode menu (Always / Toggle / Hold)
+        PickOuter.InputBegan:Connect(function(Input)
+            if Input.UserInputType == Enum.UserInputType.Touch and not Library:MouseIsOverOpenedFrame() then
+                task.defer(function() ModeSelectOuter.Visible = true; end);
             end;
         end);
 
@@ -1303,7 +1405,9 @@ do
                 KeyPicker:Update();
             end;
 
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Input.UserInputType == Enum.UserInputType.MouseButton1 or Input.UserInputType == Enum.UserInputType.Touch then
+                if Input.UserInputType == Enum.UserInputType.Touch then UpdateTouch(Input) end;
+
                 local AbsPos, AbsSize = ModeSelectOuter.AbsolutePosition, ModeSelectOuter.AbsoluteSize;
 
                 if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
@@ -1500,7 +1604,7 @@ do
                     return false
                 end
 
-                if Input.UserInputType ~= Enum.UserInputType.MouseButton1 then
+                if not Library:IsClick(Input) then
                     return false
                 end
 
@@ -1519,7 +1623,8 @@ do
                     Button.Label.Text = 'Are you sure?'
                     Button.Locked = true
 
-                    local clicked = WaitForEvent(Button.Outer.InputBegan, 0.5, ValidateClick)
+                    -- slightly longer window on mobile (taps are slower than clicks)
+                    local clicked = WaitForEvent(Button.Outer.InputBegan, IsMobile and 1 or 0.5, ValidateClick)
 
                     Library:RemoveFromRegistry(Button.Label)
                     Library:AddToRegistry(Button.Label, { TextColor3 = 'FontColor' })
@@ -1925,7 +2030,7 @@ do
         end;
 
         ToggleRegion.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+            if Library:IsClick(Input) and not Library:MouseIsOverOpenedFrame() then
                 Toggle:SetValue(not Toggle.Value) -- Why was it not like this from the start?
                 Library:AttemptSave();
             end;
@@ -2112,14 +2217,25 @@ do
         end;
 
         SliderInner.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+            if Library:IsClick(Input) and not Library:MouseIsOverOpenedFrame() then
                 local mPos = Mouse.X;
                 local gPos = Fill.Size.X.Offset;
                 local Diff = mPos - (Fill.AbsolutePosition.X + gPos);
 
+                Library:LockScroll(SliderInner, true);
+
+                -- Fill/MaxSize are in unscaled units; convert finger movement when the window is UIScaled
+                local Scale = 1;
+                local Up = SliderInner.Parent;
+                while Up do
+                    local S = Up:FindFirstChildOfClass('UIScale');
+                    if S then Scale = S.Scale; break; end;
+                    Up = Up.Parent;
+                end;
+
                 while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
                     local nMPos = Mouse.X;
-                    local nX = math.clamp(gPos + (nMPos - mPos) + Diff, 0, Slider.MaxSize);
+                    local nX = math.clamp(gPos + ((nMPos - mPos) + Diff) / Scale, 0, Slider.MaxSize);
 
                     local nValue = Slider:GetValueFromXOffset(nX);
                     local OldValue = Slider.Value;
@@ -2135,6 +2251,7 @@ do
                     RenderStepped:Wait();
                 end;
 
+                Library:LockScroll(SliderInner, false);
                 Library:AttemptSave();
             end;
         end);
@@ -2274,7 +2391,7 @@ do
         });
 
         local function RecalculateListPosition()
-            ListOuter.Position = UDim2.fromOffset(DropdownOuter.AbsolutePosition.X, DropdownOuter.AbsolutePosition.Y + DropdownOuter.Size.Y.Offset + 1);
+            ListOuter.Position = UDim2.fromOffset(DropdownOuter.AbsolutePosition.X, DropdownOuter.AbsolutePosition.Y + DropdownOuter.AbsoluteSize.Y + 1);
         end;
 
         local function RecalculateListSize(YSize)
@@ -2285,6 +2402,10 @@ do
         RecalculateListSize();
 
         DropdownOuter:GetPropertyChangedSignal('AbsolutePosition'):Connect(RecalculateListPosition);
+        DropdownOuter:GetPropertyChangedSignal('AbsoluteSize'):Connect(function()
+            RecalculateListPosition();
+            RecalculateListSize(ListOuter.Size.Y.Offset);
+        end);
 
         local ListInner = Library:Create('Frame', {
             BackgroundColor3 = Library.MainColor;
@@ -2428,7 +2549,7 @@ do
                 end;
 
                 ButtonLabel.InputBegan:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+                    if Library:IsClick(Input) then
                         local Try = not Selected;
 
                         if Dropdown:GetActiveValues() == 1 and (not Try) and (not Info.AllowNull) then
@@ -2529,7 +2650,7 @@ do
         end;
 
         DropdownOuter.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+            if Library:IsClick(Input) and not Library:MouseIsOverOpenedFrame() then
                 if ListOuter.Visible then
                     Dropdown:CloseDropdown();
                 else
@@ -2539,7 +2660,7 @@ do
         end);
 
         InputService.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Library:IsClick(Input) then
                 local AbsPos, AbsSize = ListOuter.AbsolutePosition, ListOuter.AbsoluteSize;
 
                 if Mouse.X < AbsPos.X or Mouse.X > AbsPos.X + AbsSize.X
@@ -2950,7 +3071,8 @@ function Library:CreateWindow(...)
     if typeof(Config.Position) ~= 'UDim2' then Config.Position = UDim2.fromOffset(175, 50) end
     if typeof(Config.Size) ~= 'UDim2' then Config.Size = UDim2.fromOffset(550, 600) end
 
-    if Config.Center then
+    -- Mobile: always center the window
+    if Config.Center or IsMobile then
         Config.AnchorPoint = Vector2.new(0.5, 0.5)
         Config.Position = UDim2.fromScale(0.5, 0.5)
     end
@@ -2969,6 +3091,23 @@ function Library:CreateWindow(...)
         ZIndex = 1;
         Parent = ScreenGui;
     });
+
+    -- Mobile: auto-fit the window to the screen
+    if IsMobile then
+        local Scale = Library:Create('UIScale', { Parent = Outer });
+        local Camera = workspace.CurrentCamera;
+
+        local function Fit()
+            local V = Camera.ViewportSize;
+            Scale.Scale = math.clamp(math.min(
+                (V.X - 16) / Config.Size.X.Offset,
+                (V.Y - 16) / Config.Size.Y.Offset
+            ), 0.35, 1);
+        end;
+
+        Fit();
+        Library:GiveSignal(Camera:GetPropertyChangedSignal('ViewportSize'):Connect(Fit));
+    end;
 
     Library:MakeDraggable(Outer, 25);
 
@@ -3444,7 +3583,7 @@ function Library:CreateWindow(...)
                 end;
 
                 Button.InputBegan:Connect(function(Input)
-                    if Input.UserInputType == Enum.UserInputType.MouseButton1 and not Library:MouseIsOverOpenedFrame() then
+                    if Library:IsClick(Input) and not Library:MouseIsOverOpenedFrame() then
                         Tab:Show();
                         Tab:Resize();
                     end;
@@ -3480,7 +3619,7 @@ function Library:CreateWindow(...)
         end;
 
         TabButton.InputBegan:Connect(function(Input)
-            if Input.UserInputType == Enum.UserInputType.MouseButton1 then
+            if Library:IsClick(Input) then
                 Tab:ShowTab();
             end;
         end);
@@ -3521,7 +3660,8 @@ function Library:CreateWindow(...)
             -- A bit scuffed, but if we're going from not toggled -> toggled we want to show the frame immediately so that the fade is visible.
             Outer.Visible = true;
 
-            task.spawn(function()
+            -- Custom cursor is desktop only (no mouse on mobile, and Drawing may not exist)
+            if not IsMobile then task.spawn(function()
                 -- TODO: add cursor fade?
                 local State = InputService.MouseIconEnabled;
 
@@ -3558,7 +3698,7 @@ function Library:CreateWindow(...)
 
                 Cursor:Remove();
                 CursorOutline:Remove();
-            end);
+            end); end;
         end;
 
         for _, Desc in next, Outer:GetDescendants() do
@@ -3601,6 +3741,67 @@ function Library:CreateWindow(...)
 
         Fading = false;
     end
+
+    -- Mobile: floating "Menu" button (tap = open/close, drag = move)
+    if IsMobile or Config.MobileButton then
+        local BtnOuter = Library:Create('Frame', {
+            BackgroundColor3 = Color3.new(0, 0, 0);
+            BorderColor3 = Color3.new(0, 0, 0);
+            Position = UDim2.fromOffset(10, 60);
+            Size = UDim2.fromOffset(64, 32);
+            Active = true;
+            ZIndex = 300;
+            Parent = ScreenGui;
+        });
+
+        local BtnInner = Library:Create('Frame', {
+            BackgroundColor3 = Library.MainColor;
+            BorderColor3 = Library.AccentColor;
+            BorderMode = Enum.BorderMode.Inset;
+            Size = UDim2.new(1, 0, 1, 0);
+            ZIndex = 301;
+            Parent = BtnOuter;
+        });
+
+        Library:AddToRegistry(BtnInner, {
+            BackgroundColor3 = 'MainColor';
+            BorderColor3 = 'AccentColor';
+        });
+
+        Library:CreateLabel({
+            Size = UDim2.new(1, 0, 1, 0);
+            Text = 'Menu';
+            TextSize = 14;
+            ZIndex = 302;
+            Parent = BtnInner;
+        });
+
+        BtnOuter.InputBegan:Connect(function(Input)
+            if not Library:IsClick(Input) then return end;
+
+            local SX, SY = Mouse.X, Mouse.Y;
+            local SP = BtnOuter.Position;
+            local Moved = false;
+
+            while InputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) do
+                local DX, DY = Mouse.X - SX, Mouse.Y - SY;
+
+                if math.abs(DX) + math.abs(DY) > 8 then
+                    Moved = true;
+                end;
+
+                if Moved then
+                    BtnOuter.Position = UDim2.fromOffset(SP.X.Offset + DX, SP.Y.Offset + DY);
+                end;
+
+                RenderStepped:Wait();
+            end;
+
+            if not Moved then
+                task.spawn(Library.Toggle);
+            end;
+        end);
+    end;
 
     Library:GiveSignal(InputService.InputBegan:Connect(function(Input, Processed)
         if type(Library.ToggleKeybind) == 'table' and Library.ToggleKeybind.Type == 'KeyPicker' then
