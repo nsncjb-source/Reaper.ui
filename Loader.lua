@@ -16,6 +16,14 @@ end
 function Loader.Init(repo)
     repo = repo or 'https://raw.githubusercontent.com/nsncjb-source/Reaper.ui/main/'
 
+    -- Make sure the repo string ends with a slash so path concatenation works
+    if not repo:match('/$') then
+        repo = repo .. '/'
+    end
+
+    -- ============================================================
+    -- LOAD LIBRARY
+    -- ============================================================
     local Library, libraryErr = download(repo, 'Library.lua')
     if not Library then
         warn('[Reaper] Failed to load Library.lua:', tostring(libraryErr))
@@ -45,6 +53,9 @@ function Loader.Init(repo)
         Settings = Window:AddTab('Settings'),
     }
 
+    -- ============================================================
+    -- LOAD ADDONS (ThemeManager / SaveManager)
+    -- ============================================================
     local ThemeManager = download(repo, 'addons/ThemeManager.lua')
     local SaveManager = download(repo, 'addons/SaveManager.lua')
 
@@ -72,6 +83,9 @@ function Loader.Init(repo)
         warn('[Reaper] SaveManager unavailable')
     end
 
+    -- ============================================================
+    -- LOAD UI
+    -- ============================================================
     local uiOk, uiErr = pcall(function()
         local sourceOk, source = pcall(game.HttpGet, game, repo .. 'UI.lua')
         if not sourceOk then error(source) end
@@ -87,11 +101,14 @@ function Loader.Init(repo)
         return false
     end
 
+    -- ============================================================
+    -- LOAD FEATURE MODULES
+    -- ============================================================
     local features = {
         'Combat.lua',
         'Movement.lua',
         'Visual.lua',
-        'Universial.lua',
+        'Universal.lua', -- FIXED: was 'Universial.lua'
         'Mobile.lua',
     }
 
@@ -111,13 +128,14 @@ function Loader.Init(repo)
         end
     end
 
+    -- ============================================================
+    -- LOAD AUTOLOAD CONFIG
+    -- ============================================================
     if SaveManager then
         local ok, err = pcall(SaveManager.LoadAutoloadConfig, SaveManager)
         if not ok then warn('[Reaper] Autoload config error:', err) end
     end
 
-    -- Do not call Library:Toggle() here. CreateWindow(AutoShow = true)
-    -- already opens the menu; calling it again can close it immediately.
     Library:Notify('[Reaper] Loaded successfully', 3)
     return true
 end
