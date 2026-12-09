@@ -1,4 +1,4 @@
-\-- Reaper.UI Example Script
+-- Reaper.UI Example Script
 -- Written by the Kitty (and the Senior Dev)
 -- This is a demonstration of how to use Reaper.ui in your own script.
 
@@ -97,18 +97,32 @@ Tabs.Utility:AddLabel('Example Color'):AddColorPicker('MyExampleColor', {
     end
 })
 
--- Example: Listen to a toggle's value change
-Toggles.MyExampleToggle:OnChanged(function()
-    print('[Reaper Example] MyExampleToggle is now:', Toggles.MyExampleToggle.Value)
-end)
+-- ============================================================
+-- 4. SAFE ONCHANGED LISTENERS
+-- ============================================================
+-- Wait a moment for the UI elements to be created
+task.wait(0.1)
 
--- Example: Listen to a slider's value change
-Options.MyExampleSlider:OnChanged(function()
-    print('[Reaper Example] MyExampleSlider is now:', Options.MyExampleSlider.Value)
-end)
+-- Example: Listen to a toggle's value change (with safety check)
+if Toggles.MyExampleToggle then
+    Toggles.MyExampleToggle:OnChanged(function()
+        print('[Reaper Example] MyExampleToggle is now:', Toggles.MyExampleToggle.Value)
+    end)
+else
+    warn('[Reaper Example] MyExampleToggle not found. Cannot attach OnChanged listener.')
+end
+
+-- Example: Listen to a slider's value change (with safety check)
+if Options.MyExampleSlider then
+    Options.MyExampleSlider:OnChanged(function()
+        print('[Reaper Example] MyExampleSlider is now:', Options.MyExampleSlider.Value)
+    end)
+else
+    warn('[Reaper Example] MyExampleSlider not found. Cannot attach OnChanged listener.')
+end
 
 -- ============================================================
--- 4. CLEANUP
+-- 5. CLEANUP
 -- ============================================================
 -- If you want to unload the library, you can call:
 -- Library:Unload()
