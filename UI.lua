@@ -1,21 +1,43 @@
+-- ============================================================
+-- SAFETY CHECKS (Prevents the UI from crashing if Loader failed)
+-- ============================================================
+local ReaperLibrary = getgenv().ReaperLibrary
+local ReaperTabs = getgenv().ReaperTabs
+local ReaperCaps = getgenv().ReaperCaps or {}
+
+if not ReaperLibrary or not ReaperTabs then
+    warn('[Reaper] UI.lua loaded without ReaperLibrary or ReaperTabs. Aborting.')
+    return
+end
+
 local L, T = ReaperLibrary, ReaperTabs
 local caps = ReaperCaps
 
--- ===== Universal =====
+-- ============================================================
+-- UNIVERSAL
+-- ============================================================
 local U = T.Utility:AddLeftGroupbox('Universal')
 U:AddToggle('Uni_AntiAFK', { Text = 'Anti-AFK', Default = true })
 U:AddToggle('Uni_ServerHop', { Text = 'Server hop on death', Default = false })
+
 U:AddButton({ Text = 'Hop now', Func = function()
-    local Universal = getgenv().ReaperFeatures.Universal
-    if Universal then Universal.hop() end
+    local Universal = getgenv().ReaperFeatures and getgenv().ReaperFeatures.Universal
+    if Universal and Universal.hop then
+        Universal.hop()
+    else
+        L:Notify('Universal module not loaded yet!', 3)
+    end
 end })
+
 U:AddButton({ Text = 'Rejoin', Func = function()
     pcall(function()
         game:GetService('TeleportService'):TeleportToPlaceInstance(game.PlaceId, game.JobId)
     end)
 end })
 
--- ===== Visual =====
+-- ============================================================
+-- VISUAL
+-- ============================================================
 local V = T.Visual:AddLeftGroupbox('Player ESP')
 V:AddToggle('Esp_Enabled', { Text = 'Enable ESP', Default = false })
 V:AddToggle('Esp_TeamCheck', { Text = 'Team check', Default = true })
@@ -31,7 +53,9 @@ if not caps.Drawing then
     V:AddLabel('Drawing unavailable — ESP disabled on this executor')
 end
 
--- ===== Movement =====
+-- ============================================================
+-- MOVEMENT
+-- ============================================================
 local M = T.Movement:AddLeftGroupbox('Speed & Fly')
 M:AddToggle('Move_Speed', { Text = 'Speed hack', Default = false })
 M:AddSlider('Move_SpeedValue', { Text = 'Walk speed', Default = 16, Min = 0, Max = 200, Rounding = 0 })
@@ -42,7 +66,9 @@ M:AddSlider('Move_FlySpeed', { Text = 'Fly speed', Default = 60, Min = 10, Max =
 M:AddLabel('Fly key'):AddKeyPicker('Move_FlyKey', { Default = 'F', Mode = 'Toggle', SyncToggleState = true, Text = 'Fly' })
 M:AddToggle('Move_Noclip', { Text = 'Noclip', Default = false })
 
--- ===== Combat (FPS only) =====
+-- ============================================================
+-- COMBAT (FPS ONLY)
+-- ============================================================
 local C = T.Combat:AddLeftGroupbox('Aim')
 C:AddToggle('Aim_Silent', { Text = 'Silent aim', Default = false })
 C:AddToggle('Aim_Assist', { Text = 'Aim assist', Default = false })
@@ -54,4 +80,14 @@ C:AddSlider('Cmb_HitboxSize', { Text = 'Hitbox size', Default = 6, Min = 2, Max 
 
 local C2 = T.Combat:AddRightGroupbox('Triggers')
 C2:AddToggle('Cmb_AutoParry', { Text = 'Auto parry', Default = false })
-C2:AddInput('Cmb_ParryRemote', { Text = 'Parry remote path', Placeholder = 'ReplicatedStorage.Remote' })
+C2:AddInput('Cmb_ParryRemote', { 
+    Text = 'Parry remote path', 
+    Placeholder = 'ReplicatedStorage.Remote',
+    Callback = function(Value)
+        -- Safely update the combat module with the new remote path
+        local Combat = getgenv().ReaperFeatures and getgenv().ReaperFeatures.Combat
+        if Combat and Combat.LoadParry then
+            Combat.LoadParry()
+        end
+    end
+})
